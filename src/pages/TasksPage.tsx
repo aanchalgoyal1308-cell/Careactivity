@@ -1,0 +1,620 @@
+import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { getSession, logout } from '../services/auth'
+import { localStorageAdapter } from '../services/storage'
+import type { Task } from '../types'
+import { LifeArea } from '../types'
+
+const ENERGY_LEVELS = ['low', 'medium', 'high'] as const
+const FREQUENCIES = ['daily', 'weekly', 'monthly', 'custom'] as const
+const LIFE_AREAS = Object.values(LifeArea)
+
+function getMonthDays(year: number, month: number): (number | null)[] {
+  const first = new Date(year, month, 1)
+  const last = new Date(year, month + 1, 0)
+  const startPad = first.getDay()
+  const daysInMonth = last.getDate()
+  const arr: (number | null)[] = []
+  for (let i = 0; i < startPad; i++) arr.push(null)
+  for (let d = 1; d <= daysInMonth; d++) arr.push(d)
+  return arr
+}
+
+function toDateKey(year: number, month: number, day: number): string {
+  const m = String(month + 1).padStart(2, '0')
+  const d = String(day).padStart(2, '0')
+  return `${year}-${m}-${d}`
+}
+
+export default function TasksPage() {
+  const navigate = useNavigate()
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [modalOpen, setModalOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  const [titleError, setTitleError] = useState('')
+  const [category, setCategory] = useState<string>(LIFE_AREAS[0])
+  const [energy, setEnergy] = useState<string>('medium')
+  const [frequency, setFrequency] = useState<string>('daily')
+  const [customDates, setCustomDates] = useState<string[]>([])
+  const [calendarMonth, setCalendarMonth] = useState(() => ({
+    year: new Date().getFullYear(),
+    month: new Date().getMonth(),
+  }))
+
+  useEffect(() => {
+    const user = getSession()
+    if (!user) {
+      navigate('/login', { replace: true })
+      return
+    }
+    setTasks(localStorageAdapter.getTasks())
+  }, [navigate])
+
+  const openModal = useCallback(() => {
+    setModalOpen(true)
+    setTitle('')
+    setTitleError('')
+    setCategory(LIFE_AREAS[0])
+    setEnergy('medium')
+    setFrequency('daily')
+    setCustomDates([])
+    setCalendarMonth({ year: new Date().getFullYear(), month: new Date().getMonth() })
+  }, [])
+
+  const closeModal = useCallback(() => {
+    setModalOpen(false)
+  }, [])
+
+  useEffect(() => {
+    if (!modalOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeModal()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [modalOpen, closeModal])
+
+  const handleAddTask = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = title.trim()
+    if (!trimmed) {
+      setTitleError('Please enter a task title.')
+      return
+    }
+    setTitleError('')
+    const newTask: Task = {
+      id: crypto.randomUUID(),
+      title: trimmed,
+      category: category as Task['category'],
+      energy: energy as Task['energy'],
+      frequency: frequency as Task['frequency'],
+      ...(frequency === 'custom' && customDates.length > 0
+        ? { customRecurrenceDates: [...customDates] }
+        : {}),
+    }
+    const next = [...tasks, newTask]
+    setTasks(next)
+    localStorageAdapter.saveTasks(next)
+    closeModal()
+  }
+
+  const toggleCustomDate = (dateKey: string) => {
+    setCustomDates((prev) =>
+      prev.includes(dateKey) ? prev.filter((d) => d !== dateKey) : [...prev, dateKey].sort()
+    )
+  }
+
+  const handleRemove = (id: string) => {
+    const next = tasks.filter((t) => t.id !== id)
+    setTasks(next)
+    localStorageAdapter.saveTasks(next)
+  }
+
+  const handleLogout = () => {
+    logout()
+    navigate('/login', { replace: true })
+  }
+
+  const user = getSession()
+  if (!user) return null
+
+  const monthDays = getMonthDays(calendarMonth.year, calendarMonth.month)
+  const monthLabel = new Date(calendarMonth.year, calendarMonth.month).toLocaleString('default', {
+    month: 'long',
+    year: 'numeric',
+  })
+
+  return (
+    <div style={styles.container}>
+      <header style={styles.header}>
+        <h1 style={styles.title}>Tasks</h1>
+        <p style={styles.user}>{user.phone ?? user.email ?? 'Signed in'}</p>
+        <button
+          type="button"
+          onClick={handleLogout}
+          style={styles.logoutBtn}
+          aria-label="Sign out"
+        >
+          Sign out
+        </button>
+      </header>
+
+      <ul style={styles.list}>
+        {tasks.map((task) => (
+          <li key={task.id} style={styles.item}>
+            <span style={styles.itemTitle}>{task.title}</span>
+            <span style={styles.itemMeta}>
+              {task.category} · {task.energy} · {task.frequency}
+              {task.frequency === 'custom' && task.customRecurrenceDates?.length
+                ? ` (${task.customRecurrenceDates.length} dates)`
+                : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleRemove(task.id)}
+              style={styles.removeBtn}
+              aria-label="Remove task"
+            >
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+      {tasks.length === 0 && (
+        <p style={styles.empty}>No tasks yet. Tap the button below to add one.</p>
+      )}
+
+      <button
+        type="button"
+        onClick={openModal}
+        style={styles.fab}
+        aria-label="Add task"
+      >
+        Add task
+      </button>
+
+      {modalOpen && (
+        <div
+          style={styles.overlay}
+          onClick={closeModal}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="add-task-title"
+        >
+          <div
+            style={styles.modal}
+            onClick={(e) => e.stopPropagation()}
+            role="document"
+          >
+            <div style={styles.modalHeader}>
+              <h2 id="add-task-title" style={styles.modalTitle}>
+                Add task
+              </h2>
+              <button
+                type="button"
+                onClick={closeModal}
+                style={styles.modalClose}
+                aria-label="Close"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleAddTask} style={styles.form}>
+              <label style={styles.label}>
+                Task title <span style={styles.required}>*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Morning walk"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value)
+                  setTitleError('')
+                }}
+                style={styles.input}
+                autoFocus
+              />
+              {titleError ? <p style={styles.error}>{titleError}</p> : null}
+
+              <label style={styles.label}>Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                style={styles.select}
+              >
+                {LIFE_AREAS.map((area) => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+
+              <label style={styles.label}>Energy</label>
+              <select
+                value={energy}
+                onChange={(e) => setEnergy(e.target.value)}
+                style={styles.select}
+              >
+                {ENERGY_LEVELS.map((l) => (
+                  <option key={l} value={l}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+
+              <label style={styles.label}>Recurrence</label>
+              <select
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value)}
+                style={styles.select}
+              >
+                {FREQUENCIES.map((f) => (
+                  <option key={f} value={f}>
+                    {f === 'custom' ? 'Custom (pick dates)' : f}
+                  </option>
+                ))}
+              </select>
+
+              {frequency === 'custom' && (
+                <div style={styles.calendarSection}>
+                  <p style={styles.calendarHint}>
+                    Tap dates to select or deselect. Selected: {customDates.length}
+                  </p>
+                  <div style={styles.calendarNav}>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalendarMonth((prev) =>
+                          prev.month === 0
+                            ? { year: prev.year - 1, month: 11 }
+                            : { year: prev.year, month: prev.month - 1 }
+                        )
+                      }
+                      style={styles.calendarNavBtn}
+                      aria-label="Previous month"
+                    >
+                      ‹
+                    </button>
+                    <span style={styles.calendarMonthLabel}>{monthLabel}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalendarMonth((prev) =>
+                          prev.month === 11
+                            ? { year: prev.year + 1, month: 0 }
+                            : { year: prev.year, month: prev.month + 1 }
+                        )
+                      }
+                      style={styles.calendarNavBtn}
+                      aria-label="Next month"
+                    >
+                      ›
+                    </button>
+                  </div>
+                  <div style={styles.calendarWeekdays}>
+                    {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                      <span key={d} style={styles.weekday}>
+                        {d}
+                      </span>
+                    ))}
+                  </div>
+                  <div style={styles.calendarGrid}>
+                    {monthDays.map((day, i) => {
+                      if (day === null) return <div key={`e-${i}`} style={styles.calendarCell} />
+                      const dateKey = toDateKey(calendarMonth.year, calendarMonth.month, day)
+                      const selected = customDates.includes(dateKey)
+                      return (
+                        <button
+                          key={dateKey}
+                          type="button"
+                          onClick={() => toggleCustomDate(dateKey)}
+                          style={{
+                            ...styles.calendarCell,
+                            ...styles.calendarDay,
+                            ...(selected ? styles.calendarDaySelected : {}),
+                          }}
+                        >
+                          {day}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div style={styles.formActions}>
+                <button type="button" onClick={closeModal} style={styles.cancelBtn}>
+                  Cancel
+                </button>
+                <button type="submit" style={styles.submitBtn}>
+                  Add task
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  container: {
+    minHeight: '100dvh',
+    background: '#f0f4f0',
+    fontFamily: 'system-ui, -apple-system, sans-serif',
+    padding: '16px 16px 88px',
+    maxWidth: 600,
+    margin: '0 auto',
+    boxSizing: 'border-box',
+  },
+  header: {
+    marginBottom: 20,
+  },
+  title: {
+    margin: 0,
+    fontSize: 'clamp(1.25rem, 5vw, 1.5rem)',
+    fontWeight: 600,
+    color: '#2d3a2d',
+  },
+  user: {
+    margin: '4px 0 0',
+    fontSize: 14,
+    color: '#6b7b6b',
+  },
+  logoutBtn: {
+    marginTop: 12,
+    minHeight: 44,
+    minWidth: 44,
+    padding: '10px 18px',
+    fontSize: 14,
+    color: '#6b7b6b',
+    background: 'transparent',
+    border: '1px solid #c5d0c5',
+    borderRadius: 8,
+    cursor: 'pointer',
+  },
+  list: {
+    listStyle: 'none',
+    margin: 0,
+    padding: 0,
+  },
+  item: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 10,
+    padding: 14,
+    background: '#fff',
+    borderRadius: 10,
+    marginBottom: 10,
+    boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
+  },
+  itemTitle: {
+    flex: '1 1 100%',
+    fontWeight: 500,
+    fontSize: 16,
+    color: '#2d3a2d',
+  },
+  itemMeta: {
+    flex: '1 1 100%',
+    fontSize: 13,
+    color: '#6b7b6b',
+  },
+  removeBtn: {
+    minHeight: 44,
+    padding: '10px 14px',
+    fontSize: 14,
+    color: '#6b7b6b',
+    background: 'transparent',
+    border: 'none',
+    cursor: 'pointer',
+  },
+  empty: {
+    color: '#6b7b6b',
+    fontSize: 15,
+    marginTop: 8,
+  },
+  fab: {
+    position: 'fixed',
+    bottom: 'max(24px, env(safe-area-inset-bottom))',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    maxWidth: 600,
+    width: 'calc(100% - 32px)',
+    minHeight: 48,
+    padding: '14px 24px',
+    fontSize: 16,
+    fontWeight: 600,
+    color: '#fff',
+    background: '#4a7c59',
+    border: 'none',
+    borderRadius: 12,
+    cursor: 'pointer',
+    boxShadow: '0 4px 14px rgba(74, 124, 89, 0.35)',
+  },
+  overlay: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(0,0,0,0.4)',
+    display: 'flex',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    zIndex: 1000,
+    padding: 0,
+  },
+  modal: {
+    background: '#fff',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    width: '100%',
+    maxWidth: 600,
+    maxHeight: '90vh',
+    overflowY: 'auto',
+    boxShadow: '0 -4px 24px rgba(0,0,0,0.12)',
+    padding: '20px 20px max(20px, env(safe-area-inset-bottom))',
+  },
+  modalHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 20,
+  },
+  modalTitle: {
+    margin: 0,
+    fontSize: 20,
+    fontWeight: 600,
+    color: '#2d3a2d',
+  },
+  modalClose: {
+    width: 44,
+    height: 44,
+    padding: 0,
+    fontSize: 28,
+    lineHeight: 1,
+    color: '#6b7b6b',
+    background: 'transparent',
+    border: 'none',
+    cursor: 'pointer',
+  },
+  form: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 16,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: 500,
+    color: '#2d3a2d',
+  },
+  required: {
+    color: '#8b6914',
+  },
+  input: {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '14px 16px',
+    fontSize: 16,
+    border: '1px solid #c5d0c5',
+    borderRadius: 10,
+    outline: 'none',
+    minHeight: 48,
+  },
+  select: {
+    width: '100%',
+    boxSizing: 'border-box',
+    padding: '14px 16px',
+    fontSize: 16,
+    border: '1px solid #c5d0c5',
+    borderRadius: 10,
+    background: '#fff',
+    minHeight: 48,
+  },
+  error: {
+    margin: 0,
+    fontSize: 13,
+    color: '#8b6914',
+    background: '#faf6e8',
+    padding: '10px 12px',
+    borderRadius: 8,
+  },
+  calendarSection: {
+    marginTop: 8,
+    padding: 16,
+    background: '#f8faf8',
+    borderRadius: 12,
+  },
+  calendarHint: {
+    margin: '0 0 12px',
+    fontSize: 13,
+    color: '#6b7b6b',
+  },
+  calendarNav: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calendarNavBtn: {
+    minWidth: 44,
+    minHeight: 44,
+    padding: 0,
+    fontSize: 20,
+    color: '#4a7c59',
+    background: 'transparent',
+    border: 'none',
+    cursor: 'pointer',
+  },
+  calendarMonthLabel: {
+    fontSize: 15,
+    fontWeight: 600,
+    color: '#2d3a2d',
+  },
+  calendarWeekdays: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, 1fr)',
+    gap: 4,
+    marginBottom: 6,
+  },
+  weekday: {
+    fontSize: 11,
+    fontWeight: 500,
+    color: '#6b7b6b',
+    textAlign: 'center',
+  },
+  calendarGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(7, 1fr)',
+    gap: 4,
+  },
+  calendarCell: {
+    aspectRatio: '1',
+    minHeight: 36,
+  },
+  calendarDay: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: 14,
+    color: '#2d3a2d',
+    background: '#fff',
+    border: '1px solid #e0e8e0',
+    borderRadius: 8,
+    cursor: 'pointer',
+    padding: 0,
+  },
+  calendarDaySelected: {
+    background: '#4a7c59',
+    color: '#fff',
+    borderColor: '#4a7c59',
+  },
+  formActions: {
+    display: 'flex',
+    gap: 12,
+    marginTop: 8,
+  },
+  cancelBtn: {
+    flex: 1,
+    minHeight: 48,
+    padding: '14px 20px',
+    fontSize: 16,
+    color: '#6b7b6b',
+    background: '#f0f4f0',
+    border: 'none',
+    borderRadius: 10,
+    cursor: 'pointer',
+  },
+  submitBtn: {
+    flex: 1,
+    minHeight: 48,
+    padding: '14px 20px',
+    fontSize: 16,
+    fontWeight: 600,
+    color: '#fff',
+    background: '#4a7c59',
+    border: 'none',
+    borderRadius: 10,
+    cursor: 'pointer',
+  },
+}
