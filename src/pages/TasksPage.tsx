@@ -7,7 +7,7 @@ import type { Task } from '../types'
 import { LifeArea } from '../types'
 
 const ENERGY_LEVELS = ['low', 'medium', 'high'] as const
-const FREQUENCIES = ['daily', 'weekly', 'monthly', 'custom'] as const
+const FREQUENCIES = ['daily', 'weekly', 'monthly', 'onetime', 'custom'] as const
 const LIFE_AREAS = Object.values(LifeArea)
 
 function getMonthDays(year: number, month: number): (number | null)[] {
@@ -43,6 +43,7 @@ export default function TasksPage() {
   }))
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [categoryFilter, setCategoryFilter] = useState<string>('all')
+  const [groupBy, setGroupBy] = useState<'category' | 'energy'>('category')
 
   useEffect(() => {
     const user = getSession()
@@ -50,10 +51,10 @@ export default function TasksPage() {
       navigate('/login', { replace: true })
       return
     }
-    const stored = localStorageAdapter.getTasks()
+    const stored = localStorageAdapter.getTasks(user.id)
     if (stored.length === 0) {
       const seeded = seedDefaultTasks()
-      localStorageAdapter.saveTasks(seeded)
+      localStorageAdapter.saveTasks(user.id, seeded)
       setTasks(seeded)
     } else {
       setTasks(stored)
@@ -116,7 +117,7 @@ export default function TasksPage() {
       }
       const next = tasks.map((t) => (t.id === updated.id ? updated : t))
       setTasks(next)
-      localStorageAdapter.saveTasks(next)
+      if (user) localStorageAdapter.saveTasks(user.id, next)
     } else {
       const newTask: Task = {
         id: crypto.randomUUID(),
@@ -130,7 +131,7 @@ export default function TasksPage() {
       }
       const next = [...tasks, newTask]
       setTasks(next)
-      localStorageAdapter.saveTasks(next)
+      if (user) localStorageAdapter.saveTasks(user.id, next)
     }
     closeModal()
   }
@@ -144,7 +145,7 @@ export default function TasksPage() {
   const handleRemove = (id: string) => {
     const next = tasks.filter((t) => t.id !== id)
     setTasks(next)
-    localStorageAdapter.saveTasks(next)
+    if (user) localStorageAdapter.saveTasks(user.id, next)
   }
 
   const user = getSession()
@@ -154,6 +155,19 @@ export default function TasksPage() {
     categoryFilter === 'all'
       ? tasks
       : tasks.filter((t) => t.category === categoryFilter)
+
+  const groupedTasks: { key: string; label: string; tasks: Task[] }[] =
+    groupBy === 'category'
+      ? LIFE_AREAS.map((area) => ({
+          key: area,
+          label: area.charAt(0).toUpperCase() + area.slice(1),
+          tasks: filteredTasks.filter((t) => t.category === area),
+        })).filter((g) => g.tasks.length > 0)
+      : (['low', 'medium', 'high'] as const).map((level) => ({
+          key: level,
+          label: level.charAt(0).toUpperCase() + level.slice(1) + ' energy',
+          tasks: filteredTasks.filter((t) => t.energy === level),
+        })).filter((g) => g.tasks.length > 0)
 
   const monthDays = getMonthDays(calendarMonth.year, calendarMonth.month)
   const monthLabel = new Date(calendarMonth.year, calendarMonth.month).toLocaleString('default', {
@@ -177,45 +191,69 @@ export default function TasksPage() {
             </option>
           ))}
         </select>
+
+        <label style={styles.filterLabel}>Display by</label>
+        <div style={styles.groupByRow}>
+          <button
+            type="button"
+            onClick={() => setGroupBy('category')}
+            style={groupBy === 'category' ? styles.groupByBtnActive : styles.groupByBtn}
+          >
+            Category
+          </button>
+          <button
+            type="button"
+            onClick={() => setGroupBy('energy')}
+            style={groupBy === 'energy' ? styles.groupByBtnActive : styles.groupByBtn}
+          >
+            Energy
+          </button>
+        </div>
       </div>
 
-      <ul style={styles.list}>
-        {filteredTasks.map((task) => (
-          <li key={task.id} style={styles.item}>
-            <span style={styles.itemTitle}>{task.title}</span>
-            <span style={styles.itemMeta}>
-              {task.category} · {task.energy} · {task.frequency}
-              {task.frequency === 'custom' && task.customRecurrenceDates?.length
-                ? ` (${task.customRecurrenceDates.length} dates)`
-                : ''}
-            </span>
-            <div style={styles.itemActions}>
-              <button
-                type="button"
-                onClick={() => openModal(task)}
-                style={styles.editBtn}
-                aria-label="Edit task"
-              >
-                Edit
-              </button>
-              <button
-                type="button"
-                onClick={() => handleRemove(task.id)}
-                style={styles.removeBtn}
-                aria-label="Remove task"
-              >
-                Remove
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-      {filteredTasks.length === 0 && (
+      {groupedTasks.length === 0 ? (
         <p style={styles.empty}>
           {tasks.length === 0
             ? 'No tasks yet. Tap the button below to add one.'
             : 'No tasks in this category.'}
         </p>
+      ) : (
+        groupedTasks.map((group) => (
+          <section key={group.key} style={styles.groupSection}>
+            <h3 style={styles.groupHeading}>{group.label}</h3>
+            <ul style={styles.list}>
+              {group.tasks.map((task) => (
+                <li key={task.id} style={styles.item}>
+                  <span style={styles.itemTitle}>{task.title}</span>
+                  <span style={styles.itemMeta}>
+                    {task.category} · {task.energy} · {task.frequency === 'onetime' ? 'One-time' : task.frequency}
+                    {task.frequency === 'custom' && task.customRecurrenceDates?.length
+                      ? ` (${task.customRecurrenceDates.length} dates)`
+                      : ''}
+                  </span>
+                  <div style={styles.itemActions}>
+                    <button
+                      type="button"
+                      onClick={() => openModal(task)}
+                      style={styles.editBtn}
+                      aria-label="Edit task"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemove(task.id)}
+                      style={styles.removeBtn}
+                      aria-label="Remove task"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       )}
 
       <button
@@ -272,43 +310,46 @@ export default function TasksPage() {
               {titleError ? <p style={styles.error}>{titleError}</p> : null}
 
               <label style={styles.label}>Category</label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                style={styles.select}
-              >
+              <div style={styles.optionGrid}>
                 {LIFE_AREAS.map((area) => (
-                  <option key={area} value={area}>
+                  <button
+                    key={area}
+                    type="button"
+                    onClick={() => setCategory(area)}
+                    style={category === area ? styles.optionBtnActive : styles.optionBtn}
+                  >
                     {area}
-                  </option>
+                  </button>
                 ))}
-              </select>
+              </div>
 
               <label style={styles.label}>Energy</label>
-              <select
-                value={energy}
-                onChange={(e) => setEnergy(e.target.value)}
-                style={styles.select}
-              >
+              <div style={styles.optionRow}>
                 {ENERGY_LEVELS.map((l) => (
-                  <option key={l} value={l}>
+                  <button
+                    key={l}
+                    type="button"
+                    onClick={() => setEnergy(l)}
+                    style={energy === l ? styles.optionBtnActive : styles.optionBtn}
+                  >
                     {l}
-                  </option>
+                  </button>
                 ))}
-              </select>
+              </div>
 
               <label style={styles.label}>Recurrence</label>
-              <select
-                value={frequency}
-                onChange={(e) => setFrequency(e.target.value)}
-                style={styles.select}
-              >
+              <div style={styles.optionGrid}>
                 {FREQUENCIES.map((f) => (
-                  <option key={f} value={f}>
-                    {f === 'custom' ? 'Custom (pick dates)' : f}
-                  </option>
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setFrequency(f)}
+                    style={frequency === f ? styles.optionBtnActive : styles.optionBtn}
+                  >
+                    {f === 'custom' ? 'Custom' : f === 'onetime' ? 'One-time' : f}
+                  </button>
                 ))}
-              </select>
+              </div>
 
               {frequency === 'custom' && (
                 <div style={styles.calendarSection}>
@@ -410,13 +451,50 @@ const styles: Record<string, React.CSSProperties> = {
   },
   filterSelect: {
     width: '100%',
-    maxWidth: 280,
-    padding: '10px 14px',
-    fontSize: 15,
+    padding: '12px 14px',
+    fontSize: 16,
     border: '1px solid #c5d0c5',
-    borderRadius: 8,
+    borderRadius: 10,
     background: '#fff',
-    minHeight: 44,
+    minHeight: 48,
+  },
+  groupByRow: {
+    display: 'flex',
+    gap: 8,
+    marginTop: 12,
+  },
+  groupByBtn: {
+    flex: 1,
+    minHeight: 48,
+    padding: '12px 16px',
+    fontSize: 15,
+    color: '#6b7b6b',
+    background: '#fff',
+    border: '1px solid #c5d0c5',
+    borderRadius: 10,
+    cursor: 'pointer',
+  },
+  groupByBtnActive: {
+    flex: 1,
+    minHeight: 48,
+    padding: '12px 16px',
+    fontSize: 15,
+    fontWeight: 600,
+    color: '#fff',
+    background: '#4a7c59',
+    border: '1px solid #4a7c59',
+    borderRadius: 10,
+    cursor: 'pointer',
+  },
+  groupSection: {
+    marginBottom: 24,
+  },
+  groupHeading: {
+    margin: '0 0 10px',
+    fontSize: 15,
+    fontWeight: 600,
+    color: '#2d3a2d',
+    paddingLeft: 4,
   },
   list: {
     listStyle: 'none',
@@ -477,19 +555,19 @@ const styles: Record<string, React.CSSProperties> = {
   },
   fab: {
     position: 'fixed',
-    bottom: 'max(24px, env(safe-area-inset-bottom))',
+    bottom: 'max(20px, env(safe-area-inset-bottom))',
     left: '50%',
     transform: 'translateX(-50%)',
-    maxWidth: 600,
     width: 'calc(100% - 32px)',
-    minHeight: 48,
+    maxWidth: 448,
+    minHeight: 52,
     padding: '14px 24px',
     fontSize: 16,
     fontWeight: 600,
     color: '#fff',
     background: '#4a7c59',
     border: 'none',
-    borderRadius: 12,
+    borderRadius: 14,
     cursor: 'pointer',
     boxShadow: '0 4px 14px rgba(74, 124, 89, 0.35)',
   },
@@ -498,21 +576,21 @@ const styles: Record<string, React.CSSProperties> = {
     inset: 0,
     background: 'rgba(0,0,0,0.4)',
     display: 'flex',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'center',
     zIndex: 1000,
-    padding: 0,
+    padding: 20,
+    boxSizing: 'border-box',
   },
   modal: {
     background: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderRadius: 20,
     width: '100%',
-    maxWidth: 600,
-    maxHeight: '90vh',
+    maxWidth: 440,
+    maxHeight: '85dvh',
     overflowY: 'auto',
-    boxShadow: '0 -4px 24px rgba(0,0,0,0.12)',
-    padding: '20px 20px max(20px, env(safe-area-inset-bottom))',
+    boxShadow: '0 8px 32px rgba(0,0,0,0.2)',
+    padding: '20px max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left))',
   },
   modalHeader: {
     display: 'flex',
@@ -560,15 +638,36 @@ const styles: Record<string, React.CSSProperties> = {
     outline: 'none',
     minHeight: 48,
   },
-  select: {
-    width: '100%',
-    boxSizing: 'border-box',
-    padding: '14px 16px',
-    fontSize: 16,
+  optionRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  optionGrid: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  optionBtn: {
+    minHeight: 44,
+    padding: '10px 14px',
+    fontSize: 14,
+    color: '#6b7b6b',
+    background: '#fff',
     border: '1px solid #c5d0c5',
     borderRadius: 10,
-    background: '#fff',
-    minHeight: 48,
+    cursor: 'pointer',
+  },
+  optionBtnActive: {
+    minHeight: 44,
+    padding: '10px 14px',
+    fontSize: 14,
+    fontWeight: 600,
+    color: '#fff',
+    background: '#4a7c59',
+    border: '1px solid #4a7c59',
+    borderRadius: 10,
+    cursor: 'pointer',
   },
   error: {
     margin: 0,

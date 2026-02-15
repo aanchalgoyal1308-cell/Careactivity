@@ -17,10 +17,16 @@ export const STORAGE_KEYS = {
 export interface StorageService {
   saveUser(user: User): void
   getUser(): User | null
-  saveTasks(tasks: Task[]): void
-  getTasks(): Task[]
+  /** Get tasks for a specific user. Pass userId so each user has their own task list. */
+  getTasks(userId: string): Task[]
+  /** Save tasks for a specific user. */
+  saveTasks(userId: string, tasks: Task[]): void
   saveEnergyLogs(logs: EnergyLog[]): void
   getEnergyLogs(): EnergyLog[]
+}
+
+function tasksKey(userId: string): string {
+  return `${STORAGE_KEYS.TASKS}_${userId}`
 }
 
 function safeGetItem<T>(key: string, parse: (raw: string) => T): T | null {
@@ -59,12 +65,12 @@ export const localStorageAdapter: StorageService = {
     return parsed
   },
 
-  saveTasks(tasks: Task[]): void {
-    safeSetItem(STORAGE_KEYS.TASKS, JSON.stringify(tasks))
+  saveTasks(userId: string, tasks: Task[]): void {
+    safeSetItem(tasksKey(userId), JSON.stringify(tasks))
   },
 
-  getTasks(): Task[] {
-    const parsed = safeGetItem(STORAGE_KEYS.TASKS, (raw) => JSON.parse(raw))
+  getTasks(userId: string): Task[] {
+    const parsed = safeGetItem(tasksKey(userId), (raw) => JSON.parse(raw))
     if (!Array.isArray(parsed)) return []
     return parsed.filter(
       (t): t is Task =>

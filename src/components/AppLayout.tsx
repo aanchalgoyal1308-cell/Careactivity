@@ -18,6 +18,9 @@ export default function AppLayout({ children, header }: AppLayoutProps) {
 const styles: Record<string, React.CSSProperties> = {
   wrapper: {
     minHeight: '100dvh',
+    width: '100%',
+    maxWidth: 480,
+    margin: '0 auto',
     background: '#f0f4f0',
     fontFamily: 'system-ui, -apple-system, sans-serif',
     color: '#2d3a2d',
@@ -29,12 +32,12 @@ const styles: Record<string, React.CSSProperties> = {
     background: '#fff',
     borderBottom: '1px solid #e0e8e0',
     boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+    paddingLeft: 'env(safe-area-inset-left)',
+    paddingRight: 'env(safe-area-inset-right)',
   },
   main: {
-    maxWidth: 600,
-    margin: '0 auto',
-    padding: 16,
-    paddingBottom: 24,
+    width: '100%',
+    padding: '16px max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left))',
     boxSizing: 'border-box',
   },
 }

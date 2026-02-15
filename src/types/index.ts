@@ -17,7 +17,7 @@ export const LifeArea = {
 
 export type LifeArea = (typeof LifeArea)[keyof typeof LifeArea]
 
-export type TaskFrequency = 'daily' | 'weekly' | 'monthly' | 'custom'
+export type TaskFrequency = 'daily' | 'weekly' | 'monthly' | 'onetime' | 'custom'
 
 export interface Task {
   id: string
