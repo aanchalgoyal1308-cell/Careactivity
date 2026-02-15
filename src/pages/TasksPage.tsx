@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getSession, logout } from '../services/auth'
+import { getSession } from '../services/auth'
 import { localStorageAdapter } from '../services/storage'
+import { seedDefaultTasks } from '../data/defaultTasks'
 import type { Task } from '../types'
 import { LifeArea } from '../types'
 
@@ -40,6 +41,8 @@ export default function TasksPage() {
     year: new Date().getFullYear(),
     month: new Date().getMonth(),
   }))
+  const [editingTask, setEditingTask] = useState<Task | null>(null)
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
 
   useEffect(() => {
     const user = getSession()
@@ -47,22 +50,40 @@ export default function TasksPage() {
       navigate('/login', { replace: true })
       return
     }
-    setTasks(localStorageAdapter.getTasks())
+    const stored = localStorageAdapter.getTasks()
+    if (stored.length === 0) {
+      const seeded = seedDefaultTasks()
+      localStorageAdapter.saveTasks(seeded)
+      setTasks(seeded)
+    } else {
+      setTasks(stored)
+    }
   }, [navigate])
 
-  const openModal = useCallback(() => {
-    setModalOpen(true)
-    setTitle('')
+  const openModal = useCallback((task?: Task) => {
+    if (task) {
+      setEditingTask(task)
+      setTitle(task.title)
+      setCategory(task.category)
+      setEnergy(task.energy)
+      setFrequency(task.frequency)
+      setCustomDates(task.customRecurrenceDates ?? [])
+    } else {
+      setEditingTask(null)
+      setTitle('')
+      setCategory(LIFE_AREAS[0])
+      setEnergy('medium')
+      setFrequency('daily')
+      setCustomDates([])
+    }
     setTitleError('')
-    setCategory(LIFE_AREAS[0])
-    setEnergy('medium')
-    setFrequency('daily')
-    setCustomDates([])
     setCalendarMonth({ year: new Date().getFullYear(), month: new Date().getMonth() })
+    setModalOpen(true)
   }, [])
 
   const closeModal = useCallback(() => {
     setModalOpen(false)
+    setEditingTask(null)
   }, [])
 
   useEffect(() => {
@@ -74,7 +95,7 @@ export default function TasksPage() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [modalOpen, closeModal])
 
-  const handleAddTask = (e: React.FormEvent) => {
+  const handleSubmitTask = (e: React.FormEvent) => {
     e.preventDefault()
     const trimmed = title.trim()
     if (!trimmed) {
@@ -82,19 +103,35 @@ export default function TasksPage() {
       return
     }
     setTitleError('')
-    const newTask: Task = {
-      id: crypto.randomUUID(),
-      title: trimmed,
-      category: category as Task['category'],
-      energy: energy as Task['energy'],
-      frequency: frequency as Task['frequency'],
-      ...(frequency === 'custom' && customDates.length > 0
-        ? { customRecurrenceDates: [...customDates] }
-        : {}),
+    if (editingTask) {
+      const updated: Task = {
+        ...editingTask,
+        title: trimmed,
+        category: category as Task['category'],
+        energy: energy as Task['energy'],
+        frequency: frequency as Task['frequency'],
+        ...(frequency === 'custom' && customDates.length > 0
+          ? { customRecurrenceDates: [...customDates] }
+          : { customRecurrenceDates: undefined }),
+      }
+      const next = tasks.map((t) => (t.id === updated.id ? updated : t))
+      setTasks(next)
+      localStorageAdapter.saveTasks(next)
+    } else {
+      const newTask: Task = {
+        id: crypto.randomUUID(),
+        title: trimmed,
+        category: category as Task['category'],
+        energy: energy as Task['energy'],
+        frequency: frequency as Task['frequency'],
+        ...(frequency === 'custom' && customDates.length > 0
+          ? { customRecurrenceDates: [...customDates] }
+          : {}),
+      }
+      const next = [...tasks, newTask]
+      setTasks(next)
+      localStorageAdapter.saveTasks(next)
     }
-    const next = [...tasks, newTask]
-    setTasks(next)
-    localStorageAdapter.saveTasks(next)
     closeModal()
   }
 
@@ -110,13 +147,13 @@ export default function TasksPage() {
     localStorageAdapter.saveTasks(next)
   }
 
-  const handleLogout = () => {
-    logout()
-    navigate('/login', { replace: true })
-  }
-
   const user = getSession()
   if (!user) return null
+
+  const filteredTasks =
+    categoryFilter === 'all'
+      ? tasks
+      : tasks.filter((t) => t.category === categoryFilter)
 
   const monthDays = getMonthDays(calendarMonth.year, calendarMonth.month)
   const monthLabel = new Date(calendarMonth.year, calendarMonth.month).toLocaleString('default', {
@@ -126,21 +163,24 @@ export default function TasksPage() {
 
   return (
     <div style={styles.container}>
-      <header style={styles.header}>
-        <h1 style={styles.title}>Tasks</h1>
-        <p style={styles.user}>{user.phone ?? user.email ?? 'Signed in'}</p>
-        <button
-          type="button"
-          onClick={handleLogout}
-          style={styles.logoutBtn}
-          aria-label="Sign out"
+      <div style={styles.toolbar}>
+        <label style={styles.filterLabel}>Filter by category</label>
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          style={styles.filterSelect}
         >
-          Sign out
-        </button>
-      </header>
+          <option value="all">All</option>
+          {LIFE_AREAS.map((area) => (
+            <option key={area} value={area}>
+              {area}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <ul style={styles.list}>
-        {tasks.map((task) => (
+        {filteredTasks.map((task) => (
           <li key={task.id} style={styles.item}>
             <span style={styles.itemTitle}>{task.title}</span>
             <span style={styles.itemMeta}>
@@ -149,24 +189,38 @@ export default function TasksPage() {
                 ? ` (${task.customRecurrenceDates.length} dates)`
                 : ''}
             </span>
-            <button
-              type="button"
-              onClick={() => handleRemove(task.id)}
-              style={styles.removeBtn}
-              aria-label="Remove task"
-            >
-              Remove
-            </button>
+            <div style={styles.itemActions}>
+              <button
+                type="button"
+                onClick={() => openModal(task)}
+                style={styles.editBtn}
+                aria-label="Edit task"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => handleRemove(task.id)}
+                style={styles.removeBtn}
+                aria-label="Remove task"
+              >
+                Remove
+              </button>
+            </div>
           </li>
         ))}
       </ul>
-      {tasks.length === 0 && (
-        <p style={styles.empty}>No tasks yet. Tap the button below to add one.</p>
+      {filteredTasks.length === 0 && (
+        <p style={styles.empty}>
+          {tasks.length === 0
+            ? 'No tasks yet. Tap the button below to add one.'
+            : 'No tasks in this category.'}
+        </p>
       )}
 
       <button
         type="button"
-        onClick={openModal}
+        onClick={() => openModal()}
         style={styles.fab}
         aria-label="Add task"
       >
@@ -188,7 +242,7 @@ export default function TasksPage() {
           >
             <div style={styles.modalHeader}>
               <h2 id="add-task-title" style={styles.modalTitle}>
-                Add task
+                {editingTask ? 'Edit task' : 'Add task'}
               </h2>
               <button
                 type="button"
@@ -200,7 +254,7 @@ export default function TasksPage() {
               </button>
             </div>
 
-            <form onSubmit={handleAddTask} style={styles.form}>
+            <form onSubmit={handleSubmitTask} style={styles.form}>
               <label style={styles.label}>
                 Task title <span style={styles.required}>*</span>
               </label>
@@ -328,7 +382,7 @@ export default function TasksPage() {
                   Cancel
                 </button>
                 <button type="submit" style={styles.submitBtn}>
-                  Add task
+                  {editingTask ? 'Save changes' : 'Add task'}
                 </button>
               </div>
             </form>
@@ -341,39 +395,28 @@ export default function TasksPage() {
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
-    minHeight: '100dvh',
-    background: '#f0f4f0',
-    fontFamily: 'system-ui, -apple-system, sans-serif',
-    padding: '16px 16px 88px',
-    maxWidth: 600,
-    margin: '0 auto',
+    paddingBottom: 88,
     boxSizing: 'border-box',
   },
-  header: {
-    marginBottom: 20,
+  toolbar: {
+    marginBottom: 16,
   },
-  title: {
-    margin: 0,
-    fontSize: 'clamp(1.25rem, 5vw, 1.5rem)',
-    fontWeight: 600,
-    color: '#2d3a2d',
-  },
-  user: {
-    margin: '4px 0 0',
-    fontSize: 14,
+  filterLabel: {
+    display: 'block',
+    fontSize: 13,
+    fontWeight: 500,
     color: '#6b7b6b',
+    marginBottom: 6,
   },
-  logoutBtn: {
-    marginTop: 12,
-    minHeight: 44,
-    minWidth: 44,
-    padding: '10px 18px',
-    fontSize: 14,
-    color: '#6b7b6b',
-    background: 'transparent',
+  filterSelect: {
+    width: '100%',
+    maxWidth: 280,
+    padding: '10px 14px',
+    fontSize: 15,
     border: '1px solid #c5d0c5',
     borderRadius: 8,
-    cursor: 'pointer',
+    background: '#fff',
+    minHeight: 44,
   },
   list: {
     listStyle: 'none',
@@ -402,9 +445,25 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     color: '#6b7b6b',
   },
+  itemActions: {
+    flex: '1 1 100%',
+    display: 'flex',
+    gap: 8,
+    marginTop: 4,
+  },
+  editBtn: {
+    minHeight: 40,
+    padding: '8px 14px',
+    fontSize: 14,
+    color: '#4a7c59',
+    background: 'transparent',
+    border: '1px solid #4a7c59',
+    borderRadius: 8,
+    cursor: 'pointer',
+  },
   removeBtn: {
-    minHeight: 44,
-    padding: '10px 14px',
+    minHeight: 40,
+    padding: '8px 14px',
     fontSize: 14,
     color: '#6b7b6b',
     background: 'transparent',

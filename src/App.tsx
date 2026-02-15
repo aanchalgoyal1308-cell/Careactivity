@@ -1,5 +1,7 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { getSession } from './services/auth'
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom'
+import { getSession, logout } from './services/auth'
+import AppLayout from './components/AppLayout'
+import TopNav from './components/TopNav'
 import LoginPage from './pages/LoginPage'
 import TasksPage from './pages/TasksPage'
 
@@ -11,6 +13,22 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>
 }
 
+function TasksLayout() {
+  const navigate = useNavigate()
+  const user = getSession()
+  const handleLogout = () => {
+    logout()
+    navigate('/login', { replace: true })
+  }
+  return (
+    <AppLayout
+      header={<TopNav user={user} onLogout={handleLogout} title="Careactivity" />}
+    >
+      <TasksPage />
+    </AppLayout>
+  )
+}
+
 function App() {
   return (
     <BrowserRouter>
@@ -20,7 +38,7 @@ function App() {
           path="/tasks"
           element={
             <ProtectedRoute>
-              <TasksPage />
+              <TasksLayout />
             </ProtectedRoute>
           }
         />

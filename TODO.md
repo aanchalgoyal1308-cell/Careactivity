@@ -28,13 +28,13 @@
 
 ---
 
-## ☐ 0.2 Create Base Layout System
+## ☑ 0.2 Create Base Layout System
 
 **Tasks**
-- ☐ Create AppLayout component
-- ☐ Create Sidebar / TopNav
-- ☐ Create Page container layout
-- ☐ Setup theme (calm color palette)
+- ☑ Create AppLayout component
+- ☑ Create Sidebar / TopNav
+- ☑ Create Page container layout
+- ☑ Setup theme (calm color palette)
 
 **Acceptance Criteria**
 - All pages render within a consistent layout
@@ -125,13 +125,13 @@
 
 ---
 
-## ☐ 3.1 Seed Default Tasks
+## ☑ 3.1 Seed Default Tasks
 
 **Tasks**
-- ☐ Create default tasks JSON
-- ☐ Assign energy levels
-- ☐ Assign frequency
-- ☐ Auto-load on first login
+- ☑ Create default tasks JSON
+- ☑ Assign energy levels
+- ☑ Assign frequency
+- ☑ Auto-load on first login
 
 **Acceptance Criteria**
 - New users see default tasks
@@ -141,13 +141,13 @@
 
 ---
 
-## ☐ 3.2 Task Management (CRUD)
+## ☑ 3.2 Task Management (CRUD)
 
 **Tasks**
-- ☐ Add new task
-- ☐ Edit task
-- ☐ Delete task
-- ☐ Filter by category
+- ☑ Add new task
+- ☑ Edit task
+- ☑ Delete task
+- ☑ Filter by category
 
 **Acceptance Criteria**
 - User can fully manage tasks
